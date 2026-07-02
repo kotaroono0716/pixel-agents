@@ -28,10 +28,20 @@ export type AdapterSettingKey = (typeof ADAPTER_SETTING_KEYS)[number];
 /** Namespaces = adapter identities sharing the same config.json file. */
 export type ConfigNamespace = 'vscode' | 'standalone';
 
+/** NoBorder拡張: フォルダ名(=folderName) → 表示名/色 のマッピング（config.jsonの "agents"）。 */
+export interface AgentDisplayConfig {
+  displayName?: string;
+  color?: string;
+  /** NoBorder: fixed character sprite palette index (0-5) so appearance stays consistent */
+  palette?: number;
+}
+
 export interface PixelAgentsConfig {
   vscode: AdapterSettings;
   standalone: AdapterSettings;
   externalAssetDirectories: string[];
+  /** NoBorder: キャラの表示名/色のカスタム（キー=folderName）。 */
+  agents: Record<string, AgentDisplayConfig>;
 }
 
 const DEFAULT_ADAPTER_SETTINGS: AdapterSettings = {
@@ -78,6 +88,22 @@ function parseAdapterSettings(raw: unknown): AdapterSettings {
   };
 }
 
+/** Coerce a loose object into an agents map (folderName → {displayName,color}). */
+function parseAgents(raw: unknown): Record<string, AgentDisplayConfig> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, AgentDisplayConfig> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!val || typeof val !== 'object') continue;
+    const v = val as Partial<AgentDisplayConfig>;
+    const entry: AgentDisplayConfig = {};
+    if (typeof v.displayName === 'string') entry.displayName = v.displayName;
+    if (typeof v.color === 'string') entry.color = v.color;
+    if (typeof v.palette === 'number') entry.palette = v.palette;
+    out[key] = entry;
+  }
+  return out;
+}
+
 export function readConfig(): PixelAgentsConfig {
   const filePath = getConfigFilePath();
   try {
@@ -86,6 +112,7 @@ export function readConfig(): PixelAgentsConfig {
         vscode: { ...DEFAULT_ADAPTER_SETTINGS },
         standalone: { ...DEFAULT_ADAPTER_SETTINGS },
         externalAssetDirectories: [],
+        agents: {},
       };
     }
     const raw = fs.readFileSync(filePath, 'utf-8');
@@ -96,6 +123,7 @@ export function readConfig(): PixelAgentsConfig {
       externalAssetDirectories: Array.isArray(parsed.externalAssetDirectories)
         ? parsed.externalAssetDirectories.filter((d): d is string => typeof d === 'string')
         : [],
+      agents: parseAgents(parsed.agents),
     };
   } catch (err) {
     console.error('[Pixel Agents] Failed to read config file:', err);
@@ -103,6 +131,7 @@ export function readConfig(): PixelAgentsConfig {
       vscode: { ...DEFAULT_ADAPTER_SETTINGS },
       standalone: { ...DEFAULT_ADAPTER_SETTINGS },
       externalAssetDirectories: [],
+      agents: {},
     };
   }
 }

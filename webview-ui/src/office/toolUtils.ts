@@ -1,4 +1,5 @@
 import { ZOOM_DEFAULT_DPR_FACTOR, ZOOM_MIN } from '../constants.js';
+import type { ToolActivity } from './types.js';
 
 /** Map status prefixes back to tool names for animation selection */
 const STATUS_TO_TOOL: Record<string, string> = {
@@ -25,6 +26,30 @@ export function extractToolName(status: string): string | null {
 export function defaultZoom(): number {
   const dpr = window.devicePixelRatio || 1;
   return Math.max(ZOOM_MIN, Math.round(ZOOM_DEFAULT_DPR_FACTOR * dpr));
+}
+
+/** Derive a short human-readable activity string from tools/status */
+export function getActivityText(
+  agentId: number,
+  agentTools: Record<number, ToolActivity[]>,
+  isActive: boolean,
+): string {
+  const tools = agentTools[agentId];
+  if (tools && tools.length > 0) {
+    // Find the latest non-done tool
+    const activeTool = [...tools].reverse().find((t) => !t.done);
+    if (activeTool) {
+      if (activeTool.permissionWait) return 'Needs approval';
+      return activeTool.status;
+    }
+    // All tools done but agent still active (mid-turn) — keep showing last tool status
+    if (isActive) {
+      const lastTool = tools[tools.length - 1];
+      if (lastTool) return lastTool.status;
+    }
+  }
+
+  return 'Idle';
 }
 
 // ── Provider capabilities (tool taxonomy for rendering decisions) ────────────

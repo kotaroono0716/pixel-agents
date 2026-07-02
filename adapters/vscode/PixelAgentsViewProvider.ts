@@ -364,6 +364,23 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
           hooksEnabled,
           hooksInfoShown,
           externalAssetDirectories: config.externalAssetDirectories,
+          // NoBorder: agents設定を folderName→表示名/色 のマップに変換して送る。
+          agentNames: Object.fromEntries(
+            Object.entries(config.agents)
+              .filter(([, v]) => typeof v.displayName === 'string' && v.displayName.length > 0)
+              .map(([k, v]) => [k, v.displayName as string]),
+          ),
+          agentColors: Object.fromEntries(
+            Object.entries(config.agents)
+              .filter(([, v]) => typeof v.color === 'string' && v.color.length > 0)
+              .map(([k, v]) => [k, v.color as string]),
+          ),
+          // NoBorder: folderName→固定palette(0-5)。毎回ランダムを防ぎ外見を固定する。
+          agentPalettes: Object.fromEntries(
+            Object.entries(config.agents)
+              .filter(([, v]) => typeof v.palette === 'number')
+              .map(([k, v]) => [k, v.palette as number]),
+          ),
         });
 
         // Send workspace folders to webview (only when multi-root)

@@ -241,6 +241,8 @@ export interface SettingsLoaded {
   hooksEnabled: boolean;
   hooksInfoShown: boolean;
   externalAssetDirectories: string[];
+  agentNames?: Record<string, string>;
+  agentColors?: Record<string, string>;
 }
 
 export interface ExternalAssetDirectoriesUpdated {

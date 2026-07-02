@@ -54,6 +54,8 @@ export interface Seat {
   /** Direction character faces when sitting (toward adjacent desk) */
   facingDir: Direction;
   assigned: boolean;
+  /** NoBorder: 'work' = desk-adjacent seat (used while active), 'rest' = sofa/lounge seat (used while idle) */
+  kind: 'work' | 'rest';
 }
 
 export interface FurnitureInstance {
@@ -162,6 +164,8 @@ export interface Character {
   isActive: boolean;
   /** Assigned seat uid, or null if no seat */
   seatId: string | null;
+  /** NoBorder: rest (sofa/lounge) seat uid used while idle, or null if none assigned */
+  restSeatId: string | null;
   /** Active speech bubble type, or null if none showing */
   bubbleType: 'permission' | 'waiting' | null;
   /** Countdown timer for bubble (waiting: 2→0, permission: unused) */

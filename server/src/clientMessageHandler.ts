@@ -178,6 +178,17 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
     hooksEnabled,
     hooksInfoShown: adapter?.getSetting(KEY_HOOKS_INFO_SHOWN, false) ?? false,
     externalAssetDirectories: cfg.externalAssetDirectories,
+    // NoBorder: agents設定を folderName→表示名/色 のマップに変換して送る。
+    agentNames: Object.fromEntries(
+      Object.entries(cfg.agents)
+        .filter(([, v]) => typeof v.displayName === 'string' && v.displayName.length > 0)
+        .map(([k, v]) => [k, v.displayName as string]),
+    ),
+    agentColors: Object.fromEntries(
+      Object.entries(cfg.agents)
+        .filter(([, v]) => typeof v.color === 'string' && v.color.length > 0)
+        .map(([k, v]) => [k, v.color as string]),
+    ),
   });
 
   // Sync runtime refs with the persisted settings so scanners behave correctly

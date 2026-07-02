@@ -177,6 +177,19 @@ export function layoutToSeats(furniture: PlacedFurniture[]): Map<string, Seat> {
     }
   }
 
+  // NoBorder: set of all electronics (PC/monitor) tiles — used to tell a real
+  // workstation (chair at a PC) apart from a lounge seat (sofa by a coffee table).
+  const electronicsTiles = new Set<string>();
+  for (const item of furniture) {
+    const entry = getCatalogEntry(item.type);
+    if (!entry || entry.category !== 'electronics') continue;
+    for (let dr = 0; dr < entry.footprintH; dr++) {
+      for (let dc = 0; dc < entry.footprintW; dc++) {
+        electronicsTiles.add(`${item.col + dc},${item.row + dr}`);
+      }
+    }
+  }
+
   const dirs: Array<{ dc: number; dr: number; facing: Direction }> = [
     { dc: 0, dr: -1, facing: Direction.UP }, // desk is above chair → face UP
     { dc: 0, dr: 1, facing: Direction.DOWN }, // desk is below chair → face DOWN
@@ -213,6 +226,31 @@ export function layoutToSeats(furniture: PlacedFurniture[]): Map<string, Seat> {
           }
         }
 
+        // NoBorder: classify the seat by whether it sits at a PC.
+        // A chair next to OR facing an electronics tile (PC/monitor) is a "work"
+        // seat (used while active). Everything else — sofas around a coffee table,
+        // lounge benches — is a "rest" seat (used while idle). We deliberately do
+        // NOT use desk adjacency here: a coffee table counts as a desk, which would
+        // wrongly mark the lounge sofas as work seats.
+        let isWork = false;
+        for (const d of dirs) {
+          if (electronicsTiles.has(`${tileCol + d.dc},${tileRow + d.dr}`)) {
+            isWork = true;
+            break;
+          }
+        }
+        if (!isWork) {
+          const fdc = facingDir === Direction.RIGHT ? 1 : facingDir === Direction.LEFT ? -1 : 0;
+          const fdr = facingDir === Direction.DOWN ? 1 : facingDir === Direction.UP ? -1 : 0;
+          for (let dd = 1; dd <= 3; dd++) {
+            if (electronicsTiles.has(`${tileCol + fdc * dd},${tileRow + fdr * dd}`)) {
+              isWork = true;
+              break;
+            }
+          }
+        }
+        const kind: 'work' | 'rest' = isWork ? 'work' : 'rest';
+
         // First seat uses chair uid (backward compat), subsequent use uid:N
         const seatUid = seatCount === 0 ? item.uid : `${item.uid}:${seatCount}`;
         seats.set(seatUid, {
@@ -221,6 +259,7 @@ export function layoutToSeats(furniture: PlacedFurniture[]): Map<string, Seat> {
           seatRow: tileRow,
           facingDir,
           assigned: false,
+          kind,
         });
         seatCount++;
       }

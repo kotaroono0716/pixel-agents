@@ -1,13 +1,9 @@
 import {
-  SEAT_REST_MAX_SEC,
-  SEAT_REST_MIN_SEC,
   TYPE_FRAME_DURATION_SEC,
   WALK_FRAME_DURATION_SEC,
   WALK_SPEED_PX_PER_SEC,
   WANDER_MOVES_BEFORE_REST_MAX,
   WANDER_MOVES_BEFORE_REST_MIN,
-  WANDER_PAUSE_MAX_SEC,
-  WANDER_PAUSE_MIN_SEC,
 } from '../../constants.js';
 import { findPath } from '../layout/tileMap.js';
 import type { CharacterSprites } from '../sprites/spriteData.js';
@@ -75,6 +71,7 @@ export function createCharacter(
     wanderLimit: randomInt(WANDER_MOVES_BEFORE_REST_MIN, WANDER_MOVES_BEFORE_REST_MAX),
     isActive: true,
     seatId,
+    restSeatId: null,
     bubbleType: null,
     bubbleTimer: 0,
     seatTimer: 0,
@@ -98,113 +95,75 @@ export function updateCharacter(
 ): void {
   ch.frameTimer += dt;
 
+  // NoBorder: decide where this character should be right now.
+  // Active → work seat (desk). Idle → rest seat (sofa); fall back to the work
+  // seat when no rest seat is assigned. `walkableTiles` is kept for signature
+  // compatibility (wandering was removed in favour of fixed work/rest seats).
+  void walkableTiles;
+  const targetSeatId = ch.isActive ? ch.seatId : (ch.restSeatId ?? ch.seatId);
+  const targetSeat = targetSeatId ? (seats.get(targetSeatId) ?? null) : null;
+  const atTarget =
+    !!targetSeat && ch.tileCol === targetSeat.seatCol && ch.tileRow === targetSeat.seatRow;
+
+  const walkTo = (seat: Seat): boolean => {
+    const path = findPath(
+      ch.tileCol,
+      ch.tileRow,
+      seat.seatCol,
+      seat.seatRow,
+      tileMap,
+      blockedTiles,
+    );
+    if (path.length > 0) {
+      ch.path = path;
+      ch.moveProgress = 0;
+      ch.state = CharacterState.WALK;
+      ch.frame = 0;
+      ch.frameTimer = 0;
+      return true;
+    }
+    return false;
+  };
+
+  const sit = (seat: Seat): void => {
+    ch.state = CharacterState.TYPE;
+    ch.dir = seat.facingDir;
+    ch.frame = 0;
+    ch.frameTimer = 0;
+  };
+
   switch (ch.state) {
     case CharacterState.TYPE: {
       if (ch.frameTimer >= TYPE_FRAME_DURATION_SEC) {
         ch.frameTimer -= TYPE_FRAME_DURATION_SEC;
         ch.frame = (ch.frame + 1) % 2;
       }
-      // If no longer active, stand up and start wandering (after seatTimer expires)
-      if (!ch.isActive) {
-        if (ch.seatTimer > 0) {
-          ch.seatTimer -= dt;
-          break;
-        }
-        ch.seatTimer = 0; // clear sentinel
-        ch.state = CharacterState.IDLE;
-        ch.frame = 0;
-        ch.frameTimer = 0;
-        ch.wanderTimer = randomRange(WANDER_PAUSE_MIN_SEC, WANDER_PAUSE_MAX_SEC);
-        ch.wanderCount = 0;
-        ch.wanderLimit = randomInt(WANDER_MOVES_BEFORE_REST_MIN, WANDER_MOVES_BEFORE_REST_MAX);
+      // No seat at all (e.g. sub-agent) — keep typing in place.
+      if (!targetSeat) break;
+      // Already where we belong — just keep facing the right way.
+      if (atTarget) {
+        ch.dir = targetSeat.facingDir;
+        break;
       }
+      // Wrong place: activity flipped (active⇄idle). Brief linger, then move.
+      if (ch.seatTimer > 0) {
+        ch.seatTimer -= dt;
+        break;
+      }
+      ch.seatTimer = 0; // clear sentinel (-1 = "go now")
+      if (!walkTo(targetSeat)) sit(targetSeat);
       break;
     }
 
     case CharacterState.IDLE: {
-      // No idle animation — static pose
+      // Static pose while standing.
       ch.frame = 0;
       if (ch.seatTimer < 0) ch.seatTimer = 0; // clear turn-end sentinel
-      // If became active, pathfind to seat
-      if (ch.isActive) {
-        if (!ch.seatId) {
-          // No seat assigned — type in place
-          ch.state = CharacterState.TYPE;
-          ch.frame = 0;
-          ch.frameTimer = 0;
-          break;
-        }
-        const seat = seats.get(ch.seatId);
-        if (seat) {
-          const path = findPath(
-            ch.tileCol,
-            ch.tileRow,
-            seat.seatCol,
-            seat.seatRow,
-            tileMap,
-            blockedTiles,
-          );
-          if (path.length > 0) {
-            ch.path = path;
-            ch.moveProgress = 0;
-            ch.state = CharacterState.WALK;
-            ch.frame = 0;
-            ch.frameTimer = 0;
-          } else {
-            // Already at seat or no path — sit down
-            ch.state = CharacterState.TYPE;
-            ch.dir = seat.facingDir;
-            ch.frame = 0;
-            ch.frameTimer = 0;
-          }
-        }
-        break;
-      }
-      // Countdown wander timer
-      ch.wanderTimer -= dt;
-      if (ch.wanderTimer <= 0) {
-        // Check if we've wandered enough — return to seat for a rest
-        if (ch.wanderCount >= ch.wanderLimit && ch.seatId) {
-          const seat = seats.get(ch.seatId);
-          if (seat) {
-            const path = findPath(
-              ch.tileCol,
-              ch.tileRow,
-              seat.seatCol,
-              seat.seatRow,
-              tileMap,
-              blockedTiles,
-            );
-            if (path.length > 0) {
-              ch.path = path;
-              ch.moveProgress = 0;
-              ch.state = CharacterState.WALK;
-              ch.frame = 0;
-              ch.frameTimer = 0;
-              break;
-            }
-          }
-        }
-        if (walkableTiles.length > 0) {
-          const target = walkableTiles[Math.floor(Math.random() * walkableTiles.length)];
-          const path = findPath(
-            ch.tileCol,
-            ch.tileRow,
-            target.col,
-            target.row,
-            tileMap,
-            blockedTiles,
-          );
-          if (path.length > 0) {
-            ch.path = path;
-            ch.moveProgress = 0;
-            ch.state = CharacterState.WALK;
-            ch.frame = 0;
-            ch.frameTimer = 0;
-            ch.wanderCount++;
-          }
-        }
-        ch.wanderTimer = randomRange(WANDER_PAUSE_MIN_SEC, WANDER_PAUSE_MAX_SEC);
+      if (!targetSeat) break; // no seat — stand in place
+      if (atTarget) {
+        sit(targetSeat);
+      } else {
+        walkTo(targetSeat);
       }
       break;
     }
@@ -217,53 +176,24 @@ export function updateCharacter(
       }
 
       if (ch.path.length === 0) {
-        // Path complete — snap to tile center and transition
+        // Path complete — snap to tile center and decide what to do.
         const center = tileCenter(ch.tileCol, ch.tileRow);
         ch.x = center.x;
         ch.y = center.y;
 
-        if (ch.isActive) {
-          if (!ch.seatId) {
-            // No seat — type in place
-            ch.state = CharacterState.TYPE;
-          } else {
-            const seat = seats.get(ch.seatId);
-            if (seat && ch.tileCol === seat.seatCol && ch.tileRow === seat.seatRow) {
-              ch.state = CharacterState.TYPE;
-              ch.dir = seat.facingDir;
-            } else {
-              ch.state = CharacterState.IDLE;
-            }
-          }
+        if (targetSeat && ch.tileCol === targetSeat.seatCol && ch.tileRow === targetSeat.seatRow) {
+          // Arrived at the seat we wanted — sit down.
+          sit(targetSeat);
+        } else if (!targetSeat) {
+          ch.state = ch.isActive ? CharacterState.TYPE : CharacterState.IDLE;
+          ch.frame = 0;
+          ch.frameTimer = 0;
         } else {
-          // Check if arrived at assigned seat — sit down for a rest before wandering again
-          if (ch.seatId) {
-            const seat = seats.get(ch.seatId);
-            if (seat && ch.tileCol === seat.seatCol && ch.tileRow === seat.seatRow) {
-              ch.state = CharacterState.TYPE;
-              ch.dir = seat.facingDir;
-              // seatTimer < 0 is a sentinel from setAgentActive(false) meaning
-              // "turn just ended" — skip the long rest so idle transition is immediate
-              if (ch.seatTimer < 0) {
-                ch.seatTimer = 0;
-              } else {
-                ch.seatTimer = randomRange(SEAT_REST_MIN_SEC, SEAT_REST_MAX_SEC);
-              }
-              ch.wanderCount = 0;
-              ch.wanderLimit = randomInt(
-                WANDER_MOVES_BEFORE_REST_MIN,
-                WANDER_MOVES_BEFORE_REST_MAX,
-              );
-              ch.frame = 0;
-              ch.frameTimer = 0;
-              break;
-            }
-          }
+          // Not at the (possibly changed) target — let IDLE repath next tick.
           ch.state = CharacterState.IDLE;
-          ch.wanderTimer = randomRange(WANDER_PAUSE_MIN_SEC, WANDER_PAUSE_MAX_SEC);
+          ch.frame = 0;
+          ch.frameTimer = 0;
         }
-        ch.frame = 0;
-        ch.frameTimer = 0;
         break;
       }
 
@@ -289,24 +219,25 @@ export function updateCharacter(
         ch.moveProgress = 0;
       }
 
-      // If became active while wandering, repath to seat
-      if (ch.isActive && ch.seatId) {
-        const seat = seats.get(ch.seatId);
-        if (seat) {
-          const lastStep = ch.path[ch.path.length - 1];
-          if (!lastStep || lastStep.col !== seat.seatCol || lastStep.row !== seat.seatRow) {
-            const newPath = findPath(
-              ch.tileCol,
-              ch.tileRow,
-              seat.seatCol,
-              seat.seatRow,
-              tileMap,
-              blockedTiles,
-            );
-            if (newPath.length > 0) {
-              ch.path = newPath;
-              ch.moveProgress = 0;
-            }
+      // If the target changed mid-walk (active⇄idle), repath to the new seat.
+      if (targetSeat) {
+        const lastStep = ch.path[ch.path.length - 1];
+        if (
+          !lastStep ||
+          lastStep.col !== targetSeat.seatCol ||
+          lastStep.row !== targetSeat.seatRow
+        ) {
+          const newPath = findPath(
+            ch.tileCol,
+            ch.tileRow,
+            targetSeat.seatCol,
+            targetSeat.seatRow,
+            tileMap,
+            blockedTiles,
+          );
+          if (newPath.length > 0) {
+            ch.path = newPath;
+            ch.moveProgress = 0;
           }
         }
       }
@@ -330,10 +261,6 @@ export function getCharacterSprite(ch: Character, sprites: CharacterSprites): Sp
     default:
       return sprites.walk[ch.dir][1];
   }
-}
-
-function randomRange(min: number, max: number): number {
-  return min + Math.random() * (max - min);
 }
 
 function randomInt(min: number, max: number): number {

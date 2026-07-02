@@ -20,6 +20,7 @@ import {
 } from '../../constants.js';
 import type { SubagentCharacter } from '../../hooks/useExtensionMessages.js';
 import type { OfficeState } from '../engine/officeState.js';
+import { getActivityText } from '../toolUtils.js';
 import type { ToolActivity } from '../types.js';
 import { CharacterState, TILE_SIZE } from '../types.js';
 
@@ -33,30 +34,10 @@ interface ToolOverlayProps {
   panRef: React.RefObject<{ x: number; y: number }>;
   onCloseAgent: (id: number) => void;
   alwaysShowOverlay: boolean;
-}
-
-/** Derive a short human-readable activity string from tools/status */
-function getActivityText(
-  agentId: number,
-  agentTools: Record<number, ToolActivity[]>,
-  isActive: boolean,
-): string {
-  const tools = agentTools[agentId];
-  if (tools && tools.length > 0) {
-    // Find the latest non-done tool
-    const activeTool = [...tools].reverse().find((t) => !t.done);
-    if (activeTool) {
-      if (activeTool.permissionWait) return 'Needs approval';
-      return activeTool.status;
-    }
-    // All tools done but agent still active (mid-turn) — keep showing last tool status
-    if (isActive) {
-      const lastTool = tools[tools.length - 1];
-      if (lastTool) return lastTool.status;
-    }
-  }
-
-  return 'Idle';
+  /** NoBorder: folderName → 表示名。 */
+  agentNames: Record<string, string>;
+  /** NoBorder: folderName → 名前ラベルの色。 */
+  agentColors: Record<string, string>;
 }
 
 function getFuelColor(ratio: number): string {
@@ -76,6 +57,8 @@ export function ToolOverlay({
   panRef,
   onCloseAgent,
   alwaysShowOverlay,
+  agentNames,
+  agentColors,
 }: ToolOverlayProps) {
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -116,8 +99,13 @@ export function ToolOverlay({
         const isHovered = hoveredId === id;
         const isSub = ch.isSubagent;
 
-        // Only show for hovered or selected agents (unless always-show is on)
-        if (!alwaysShowOverlay && !isSelected && !isHovered) return null;
+        // NoBorder: folderName から表示名/色を引く（あれば常時表示）
+        const customName = ch.folderName ? agentNames[ch.folderName] : undefined;
+        const customColor = ch.folderName ? agentColors[ch.folderName] : undefined;
+
+        // Only show for hovered or selected agents (unless always-show is on,
+        // or NoBorder custom name is configured → 常時表示)
+        if (!alwaysShowOverlay && !isSelected && !isHovered && !customName) return null;
 
         // Position above character
         const sittingOffset = ch.state === CharacterState.TYPE ? CHARACTER_SITTING_OFFSET_PX : 0;
@@ -191,19 +179,35 @@ export function ToolOverlay({
                     {teamRoleLabel}
                   </span>
                 )}
-                <span
-                  className="overflow-hidden text-ellipsis block leading-none"
-                  style={{
-                    fontSize: isSub ? '20px' : '22px',
-                    fontStyle: isSub ? 'italic' : undefined,
-                  }}
-                >
-                  {activityText}
-                </span>
-                {ch.folderName && (
-                  <span className="text-2xs leading-none overflow-hidden text-ellipsis block">
-                    {ch.folderName}
+                {customName ? (
+                  // NoBorder: オフィスでは「名前だけ」を表示。作業内容は右の作業ログパネルに出す。
+                  <span
+                    className="overflow-hidden text-ellipsis block leading-none"
+                    style={{
+                      fontSize: '14px',
+                      fontWeight: 'bold',
+                      color: customColor || undefined,
+                    }}
+                  >
+                    {customName}
                   </span>
+                ) : (
+                  <>
+                    <span
+                      className="overflow-hidden text-ellipsis block leading-none"
+                      style={{
+                        fontSize: isSub ? '20px' : '22px',
+                        fontStyle: isSub ? 'italic' : undefined,
+                      }}
+                    >
+                      {activityText}
+                    </span>
+                    {ch.folderName && (
+                      <span className="text-2xs leading-none overflow-hidden text-ellipsis block">
+                        {ch.folderName}
+                      </span>
+                    )}
+                  </>
                 )}
               </div>
               {isSelected && !isSub && (

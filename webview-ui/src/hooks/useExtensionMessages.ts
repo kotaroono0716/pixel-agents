@@ -67,6 +67,10 @@ interface ExtensionMessageState {
   watchAllSessions: boolean;
   setWatchAllSessions: (v: boolean) => void;
   alwaysShowLabels: boolean;
+  /** NoBorder: folderName → 表示名（キャラ名として常時表示）。 */
+  agentNames: Record<string, string>;
+  /** NoBorder: folderName → 名前ラベルの色。 */
+  agentColors: Record<string, string>;
   hooksEnabled: boolean;
   setHooksEnabled: (v: boolean) => void;
   hooksInfoShown: boolean;
@@ -105,11 +109,16 @@ export function useExtensionMessages(
   const [extensionVersion, setExtensionVersion] = useState('');
   const [watchAllSessions, setWatchAllSessions] = useState(false);
   const [alwaysShowLabels, setAlwaysShowLabels] = useState(false);
+  const [agentNames, setAgentNames] = useState<Record<string, string>>({});
+  const [agentColors, setAgentColors] = useState<Record<string, string>>({});
   const [hooksEnabled, setHooksEnabled] = useState(true);
   const [hooksInfoShown, setHooksInfoShown] = useState(true);
 
   // Track whether initial layout has been loaded (ref to avoid re-render)
   const layoutReadyRef = useRef(false);
+  // NoBorder: folderName → fixed palette index (0-5) from config. Stored in a ref
+  // so the message handler reads the latest value without a stale closure.
+  const agentPalettesRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
     // Buffer agents from existingAgents until layout is loaded
@@ -150,7 +159,13 @@ export function useExtensionMessages(
         }
         // Add buffered agents now that layout (and seats) are correct
         for (const p of pendingAgents) {
-          os.addAgent(p.id, p.palette, p.hueShift, p.seatId, true, p.folderName);
+          // NoBorder: fixed palette from config wins over the persisted (random) one.
+          const cfgPalette = p.folderName ? agentPalettesRef.current[p.folderName] : undefined;
+          if (cfgPalette !== undefined) {
+            os.addAgent(p.id, cfgPalette, 0, p.seatId, true, p.folderName);
+          } else {
+            os.addAgent(p.id, p.palette, p.hueShift, p.seatId, true, p.folderName);
+          }
         }
         pendingAgents = [];
         layoutReadyRef.current = true;
@@ -188,7 +203,17 @@ export function useExtensionMessages(
             ch.agentName = teammateName;
           }
         } else {
-          os.addAgent(id, undefined, undefined, undefined, undefined, folderName);
+          // NoBorder: use the fixed palette configured for this folder (if any),
+          // otherwise fall back to the auto-assigned diverse palette.
+          const cfgPalette = folderName ? agentPalettesRef.current[folderName] : undefined;
+          os.addAgent(
+            id,
+            cfgPalette,
+            cfgPalette !== undefined ? 0 : undefined,
+            undefined,
+            undefined,
+            folderName,
+          );
         }
         saveAgentSeats(os);
       } else if (msg.type === 'agentClosed') {
@@ -476,6 +501,15 @@ export function useExtensionMessages(
         if (Array.isArray(msg.externalAssetDirectories)) {
           setExternalAssetDirectories(msg.externalAssetDirectories as string[]);
         }
+        if (msg.agentNames && typeof msg.agentNames === 'object') {
+          setAgentNames(msg.agentNames as Record<string, string>);
+        }
+        if (msg.agentColors && typeof msg.agentColors === 'object') {
+          setAgentColors(msg.agentColors as Record<string, string>);
+        }
+        if (msg.agentPalettes && typeof msg.agentPalettes === 'object') {
+          agentPalettesRef.current = msg.agentPalettes as Record<string, number>;
+        }
         if (typeof msg.lastSeenVersion === 'string') {
           setLastSeenVersion(msg.lastSeenVersion as string);
         }
@@ -499,14 +533,24 @@ export function useExtensionMessages(
         }
       } else if (msg.type === 'agentTeamInfo') {
         const id = msg.id as number;
+        const teamName = msg.teamName as string | undefined;
         os.setTeamInfo(
           id,
-          msg.teamName as string | undefined,
+          teamName,
           msg.agentName as string | undefined,
           msg.isTeamLead as boolean | undefined,
           msg.leadAgentId as number | undefined,
           msg.teamUsesTmux as boolean | undefined,
         );
+        // NoBorder: the team name (e.g. 'team') arrives AFTER agentCreated, so the
+        // fixed palette couldn't be applied at creation. Re-apply it here so the
+        // lead (クロード) keeps a stable look instead of a random one each time.
+        const ch = os.characters.get(id);
+        const cfgPalette = teamName ? agentPalettesRef.current[teamName] : undefined;
+        if (ch && cfgPalette !== undefined) {
+          ch.palette = cfgPalette;
+          ch.hueShift = 0;
+        }
       } else if (msg.type === 'agentTokenUsage') {
         const id = msg.id as number;
         os.setAgentTokens(id, msg.inputTokens as number, msg.outputTokens as number);
@@ -535,6 +579,8 @@ export function useExtensionMessages(
     watchAllSessions,
     setWatchAllSessions,
     alwaysShowLabels,
+    agentNames,
+    agentColors,
     hooksEnabled,
     setHooksEnabled,
     hooksInfoShown,

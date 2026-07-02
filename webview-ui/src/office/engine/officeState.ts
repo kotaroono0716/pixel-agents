@@ -127,6 +127,25 @@ export class OfficeState {
       }
     }
 
+    // NoBorder: reassign rest (sofa) seats, keeping still-valid ones.
+    for (const ch of this.characters.values()) {
+      if (ch.isSubagent) continue;
+      if (
+        ch.restSeatId &&
+        this.seats.has(ch.restSeatId) &&
+        !this.seats.get(ch.restSeatId)!.assigned
+      ) {
+        this.seats.get(ch.restSeatId)!.assigned = true;
+        continue;
+      }
+      ch.restSeatId = null;
+      const restId = this.findFreeSeat('rest');
+      if (restId) {
+        this.seats.get(restId)!.assigned = true;
+        ch.restSeatId = restId;
+      }
+    }
+
     // Relocate any characters that ended up outside bounds or on non-walkable tiles
     for (const ch of this.characters.values()) {
       if (ch.seatId) continue; // seated characters are fine
@@ -165,16 +184,32 @@ export class OfficeState {
     return `${seat.seatCol},${seat.seatRow}`;
   }
 
-  /** Temporarily unblock a character's own seat, run fn, then re-block */
+  /** NoBorder: tile keys for both the work seat and the rest (sofa) seat. */
+  private ownSeatKeys(ch: Character): string[] {
+    const keys: string[] = [];
+    if (ch.seatId) {
+      const s = this.seats.get(ch.seatId);
+      if (s) keys.push(`${s.seatCol},${s.seatRow}`);
+    }
+    if (ch.restSeatId) {
+      const s = this.seats.get(ch.restSeatId);
+      if (s) keys.push(`${s.seatCol},${s.seatRow}`);
+    }
+    return keys;
+  }
+
+  /** Temporarily unblock a character's own seat tiles (work + rest), run fn, then re-block */
   private withOwnSeatUnblocked<T>(ch: Character, fn: () => T): T {
-    const key = this.ownSeatKey(ch);
-    if (key) this.blockedTiles.delete(key);
+    const removed: string[] = [];
+    for (const key of this.ownSeatKeys(ch)) {
+      if (this.blockedTiles.delete(key)) removed.push(key);
+    }
     const result = fn();
-    if (key) this.blockedTiles.add(key);
+    for (const key of removed) this.blockedTiles.add(key);
     return result;
   }
 
-  private findFreeSeat(): string | null {
+  private findFreeSeat(kind: 'work' | 'rest' = 'work'): string | null {
     // Build set of tiles occupied by electronics (PCs, monitors, etc.)
     const electronicsTiles = new Set<string>();
     for (const item of this.layout.furniture) {
@@ -192,6 +227,7 @@ export class OfficeState {
     const otherSeats: string[] = [];
     for (const [uid, seat] of this.seats) {
       if (seat.assigned) continue;
+      if (seat.kind !== kind) continue; // NoBorder: only seats of the requested kind (work=desk / rest=sofa)
 
       // Check if this seat faces electronics (same logic as auto-state detection)
       let facesPC = false;
@@ -314,6 +350,12 @@ export class OfficeState {
     if (folderName) {
       ch.folderName = folderName;
     }
+    // NoBorder: reserve a rest (sofa) seat to occupy while idle.
+    const restSeatId = this.findFreeSeat('rest');
+    if (restSeatId) {
+      this.seats.get(restSeatId)!.assigned = true;
+      ch.restSeatId = restSeatId;
+    }
     if (!skipSpawnEffect) {
       ch.matrixEffect = 'spawn';
       ch.matrixEffectTimer = 0;
@@ -330,6 +372,10 @@ export class OfficeState {
     if (ch.seatId) {
       const seat = this.seats.get(ch.seatId);
       if (seat) seat.assigned = false;
+    }
+    if (ch.restSeatId) {
+      const rseat = this.seats.get(ch.restSeatId);
+      if (rseat) rseat.assigned = false;
     }
     if (this.selectedAgentId === id) this.selectedAgentId = null;
     if (this.cameraFollowId === id) this.cameraFollowId = null;
@@ -568,6 +614,15 @@ export class OfficeState {
         ch.seatTimer = -1;
         ch.path = [];
         ch.moveProgress = 0;
+        // NoBorder: guarantee a rest (sofa) seat so an idle agent ALWAYS heads to
+        // the lounge — covers team leads / agents that never got one at creation.
+        if (!ch.isSubagent && !ch.restSeatId) {
+          const restId = this.findFreeSeat('rest');
+          if (restId) {
+            this.seats.get(restId)!.assigned = true;
+            ch.restSeatId = restId;
+          }
+        }
       }
       this.rebuildFurnitureInstances();
     }

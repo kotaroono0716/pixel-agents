@@ -148,3 +148,7 @@ export const FUEL_COLOR_CRITICAL = '#ff2222';
 export const FUEL_GAUGE_BG = '#222';
 export const TEAM_LEAD_COLOR = '#ffd700';
 export const TEAM_ROLE_COLOR = '#66aaff';
+
+// ── NoBorder カスタマイズ ───────────────────────────────────
+/** agentColors に色指定が無いエージェントの表示色フォールバック */
+export const NOBORDER_AGENT_LABEL_FALLBACK_COLOR = '#EAF2FF';

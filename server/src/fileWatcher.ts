@@ -31,6 +31,7 @@ import type { AgentStateStore } from './agentStateStore.js';
 import {
   CLEAR_IDLE_THRESHOLD_MS,
   EXTERNAL_ACTIVE_THRESHOLD_MS,
+  EXTERNAL_INACTIVE_REMOVE_MS,
   EXTERNAL_SCAN_INTERVAL_MS,
   EXTERNAL_STALE_CHECK_INTERVAL_MS,
   FILE_WATCHER_POLL_INTERVAL_MS,
@@ -1243,19 +1244,24 @@ export function startStaleExternalAgentCheck(
   hooksEnabledRef?: { current: boolean },
 ): ReturnType<typeof setInterval> {
   return setInterval(() => {
-    // When hooks are active, SessionEnd handles agent cleanup.
-    if (hooksEnabledRef?.current) return;
+    // NoBorder: 外部(全セッション監視)エージェントは hooks の SessionEnd では
+    // 拾えないことがあるため、hooks 有効時もこの掃除は走らせる（内部エージェントは
+    // isExternal=false で対象外なので触らない）。
+    void hooksEnabledRef;
     const toRemove: number[] = [];
+    const now = Date.now();
 
     for (const [id, agent] of agents) {
       if (!agent.isExternal) continue;
 
-      // Only despawn if the JSONL file has been deleted from disk.
-      // Inactive external agents stay alive so they can resume when
-      // the session continues (e.g., claude --resume).
+      // NoBorder: ファイルが消えていれば即削除。残っていても一定時間更新が無ければ
+      // 「セッション完了」とみなして表示から外す（ログ自体は削除しない。再開すれば
+      // ファイル更新で再採用される）。
       try {
-        fs.statSync(agent.jsonlFile);
-        // File still exists — keep the agent alive regardless of mtime
+        const st = fs.statSync(agent.jsonlFile);
+        if (now - st.mtimeMs > EXTERNAL_INACTIVE_REMOVE_MS) {
+          toRemove.push(id);
+        }
       } catch {
         // File deleted — remove agent
         toRemove.push(id);

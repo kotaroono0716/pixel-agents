@@ -34,6 +34,9 @@ export const DISMISSED_COOLDOWN_MS = 180_000; // 3 minutes
 export const GLOBAL_SCAN_ACTIVE_MIN_SIZE = 3_072; // 3KB
 /** Only adopt global JSONL files modified within this window */
 export const GLOBAL_SCAN_ACTIVE_MAX_AGE_MS = 600_000; // 10 minutes
+/** NoBorder: 外部(全セッション監視)エージェントは、ファイルが残っていても
+ *  この時間更新が無ければ「完了」とみなしオフィス表示から外す（ログは削除しない）。 */
+export const EXTERNAL_INACTIVE_REMOVE_MS = 90_000; // 90秒
 
 // ── Display Truncation + Pixel Agents Server paths ──────────
 // Centralized in core/src/constants.ts; re-exported here for back-compat.

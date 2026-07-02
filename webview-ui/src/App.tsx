@@ -14,6 +14,7 @@ import { ZoomControls } from './components/ZoomControls.js';
 import { useEditorActions } from './hooks/useEditorActions.js';
 import { useEditorKeyboard } from './hooks/useEditorKeyboard.js';
 import { useExtensionMessages } from './hooks/useExtensionMessages.js';
+import { AgentActivityPanel } from './office/components/AgentActivityPanel.js';
 import { OfficeCanvas } from './office/components/OfficeCanvas.js';
 import { ToolOverlay } from './office/components/ToolOverlay.js';
 import { EditorState } from './office/editor/editorState.js';
@@ -71,6 +72,8 @@ function App() {
     watchAllSessions,
     setWatchAllSessions,
     alwaysShowLabels,
+    agentNames,
+    agentColors,
     hooksEnabled,
     setHooksEnabled,
     hooksInfoShown,
@@ -251,6 +254,15 @@ function App() {
             panRef={editor.panRef}
             onCloseAgent={handleCloseAgent}
             alwaysShowOverlay={alwaysShowOverlay}
+            agentNames={agentNames}
+            agentColors={agentColors}
+          />
+          <AgentActivityPanel
+            officeState={officeState}
+            agents={agents}
+            agentTools={agentTools}
+            agentNames={agentNames}
+            agentColors={agentColors}
           />
         </>
       ) : (

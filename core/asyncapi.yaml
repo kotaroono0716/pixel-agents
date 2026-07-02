@@ -537,6 +537,16 @@ components:
           type: array
           items:
             type: string
+        agentNames:
+          description: 'NoBorder: folderName → 表示名（キャラ名として常時表示）。'
+          type: object
+          additionalProperties:
+            type: string
+        agentColors:
+          description: 'NoBorder: folderName → 名前ラベルの色。'
+          type: object
+          additionalProperties:
+            type: string
 
     ExternalAssetDirectoriesUpdated:
       description: External asset directory list changed (after add/remove).
